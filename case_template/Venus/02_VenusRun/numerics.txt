@@ -1,0 +1,13 @@
+//=============================================================================
+// Venus NUMERICS.
+// Retain the Mars template's CFL, reconstruction order, UCT coefficient and
+// semi-implicit Hall/induction GMRES controls. Do not change the algorithms.
+//=============================================================================
+double CFL                0.5
+bool   second_order       0             // first-order reconstruction, as in Mars template
+double cuct               0.5           // UCT contribution to ideal EMF
+
+//--- semi-implicit Hall / induction solve (GMRES)
+double induction_rtol     1e-4
+int    induction_max_it   100
+int    induction_restart  20

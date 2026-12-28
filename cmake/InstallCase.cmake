@@ -3,8 +3,8 @@
 # Input files (config.yml, *.txt) that already exist in the target are NOT overwritten (your edits survive a re-install);
 # programs are always refreshed.  Everything but MPI is statically linked: the only runtime dependency is the MPI library
 # (found through the embedded RPATH).  Templates live in case_template/ (single copy of every parameter file).
-set(UNS_CASE_MODEL "Mercury" CACHE STRING "Model of the CASE folder created by install: Mercury | Mars | Lunar")
-set_property(CACHE UNS_CASE_MODEL PROPERTY STRINGS Mercury Mars Lunar)
+set(UNS_CASE_MODEL "Mercury" CACHE STRING "Model of the CASE folder created by install: Mercury | Mars | Lunar | Venus")
+set_property(CACHE UNS_CASE_MODEL PROPERTY STRINGS Mercury Mars Lunar Venus)
 set(UNS_CASE_NAME "CASE" CACHE STRING "Name of the case folder created by install inside the prefix")
 
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
@@ -78,6 +78,22 @@ elseif(UNS_CASE_MODEL STREQUAL "Lunar")
   install(TARGETS mpcns_pre RUNTIME DESTINATION ${_c}/03_LunarRefine)
   install(TARGETS LunarUns RUNTIME DESTINATION ${_c}/02_LunarRun)
   install(TARGETS LunarUns RUNTIME DESTINATION ${_c}/04_LunarRunFine)
+elseif(UNS_CASE_MODEL STREQUAL "Venus")
+  if(NOT TARGET VenusUns)
+    message(FATAL_ERROR "VenusUns target missing")
+  endif()
+
+  set(_m "${_t}/Venus")
+
+  foreach(d 01_Meshgen 02_VenusRun)
+    uns_case_inputs(${_m}/${d} ${_c}/${d})
+  endforeach()
+
+  install(TARGETS mpcns_pre
+    RUNTIME DESTINATION ${_c}/01_Meshgen)
+
+  install(TARGETS VenusUns
+    RUNTIME DESTINATION ${_c}/02_VenusRun)
 else()
   message(FATAL_ERROR "UNS_CASE_MODEL must be Mercury, Mars or Lunar")
 endif()

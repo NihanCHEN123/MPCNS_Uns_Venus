@@ -1,0 +1,17 @@
+//=============================================================================
+// Venus mesh: cubed-sphere, no solid shell.
+// Inner boundary: 120 km altitude, r = 1 + 120 km / 6052 km = 1.01982816 R_V.
+// Preserve the Mars template's mesh family, resolution, stretching and domain.
+// Sun is at +X; solar-wind flow is toward -X.
+//=============================================================================
+string mesh_source        cubed_sphere
+//int    cs_ncube           8                     //Angular resolution of hexahedral spherical mesh
+int    cs_ncube           16
+int    cs_nsolid          0
+//double cs_nr              24                    //Radial grid layers
+double cs_nr              48
+double cs_r_in            1.01982816            //Inner boundary radius
+double cs_r_stretch       1.18                  //Radial mesh stretch ratio
+bool   cs_ellipsoid       1
+string cs_ell_lo          -10 -6 -6             //The extent of the outer boundary
+string cs_ell_hi          4 6 6                 //The extent of the outer boundary

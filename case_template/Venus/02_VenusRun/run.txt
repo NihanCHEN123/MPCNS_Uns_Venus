@@ -1,0 +1,11 @@
+//=============================================================================
+// Venus RUN CONTROL.
+// Retain the Mars template's nondimensional run duration and output controls.
+// Time unit: L_ref / U_ref = 15.13 s for the Venus reference scales.
+//=============================================================================
+double max_Time           100.0
+double max_Nstep          100000000
+int    log_every           100
+int    output_step         0             // VTK at initial/final states only
+bool   write_vtk           1
+bool   write_fields        1             // write fields_final.unsb for restart

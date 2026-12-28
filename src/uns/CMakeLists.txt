@@ -18,7 +18,7 @@ uns_add_lib(uns_io io/BinContainer.cpp io/MeshIO.cpp io/VtkWriter.cpp)
 target_link_libraries(uns_io PUBLIC uns_parallel uns_complex)
 
 # MPI-dependent library (only when MPI is available)
-if(UNS_BUILD_MERCURY)
+if(UNS_BUILD_MERCURY OR UNS_BUILD_VENUS)
   find_package(MPI COMPONENTS CXX)
   if(MPI_CXX_FOUND)
     uns_add_lib(uns_comm comm/Exchanger.cpp)

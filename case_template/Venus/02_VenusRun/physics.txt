@@ -1,0 +1,72 @@
+//=============================================================================
+// Venus PHYSICS: four-ion Hall-MHD.
+// Species in the current Venus branch: H_SW+, O+, O2+, CO2+.
+// Planetary H+ is not included in this four-ion configuration.
+// Physical constants, upstream solar wind, Venus neutral atmosphere and switches.
+// Numerical method: numerics.txt. Time/output control: run.txt.
+//=============================================================================
+
+//--- constants and reference scales (SI unless stated otherwise)
+double gamma                    1.4
+double NA                       6.02214076E23
+double R_uni                    8.314462618
+double mu_mag                   1.256637061E-6
+double q_e                      1.602176634E-19
+double U_ref                    4.0E5
+double T_ref                    1.0E5
+double n_ref                    1.7E7
+double Molecular_mass           1.6735575E-3   // kg mol^-1, proton reference mass
+double B_ref                    1.5E-8
+double L_ref                    6.052E6
+
+//--- upstream solar wind (H+): flow along -X, 400 km/s, 17 cm^-3, 100,000 K
+double sw_U                     4.0E5
+double sw_T                     1.0E5
+double sw_n                     1.7E7
+double sw_Molecular_mass        1.6735575E-3
+double sw_cy                    0.0
+double sw_cz                    0.0
+
+// Parker angle = 36 degrees measured from the upstream radial (-X) direction.
+// |B| = 15 nT; B = (-15 cos 36 deg, +15 sin 36 deg, 0) nT.
+double sw_Bx                    -1.2135254916E-8
+double sw_By                     8.8167787844E-9
+double sw_Bz                     0.0
+
+//--- Venus planet and lower boundary
+double venus_radius_m           6.052E6
+double venus_GM                 3.24859E14
+double venus_lower_boundary_km  120.0
+double venus_orbit_au           0.723
+double venus_sun_x              1.0
+double venus_sun_y              0.0
+double venus_sun_z              0.0
+double wall_T                   400.0
+
+//--- H_SW+ density at the inner wall: n_HSW,wall = ratio * n_SW,upstream
+double hsw_wall_density_ratio  0.3
+
+//--- original 1-D Venus CO2/O neutral atmosphere parameters
+// Densities at the 120 km reference altitude [cm^-3].
+double venus_reference_altitude_km  120.0
+double venus_co2_density_120km      1.0E15
+double venus_o_density_120km        1.3E11
+// Exponential scale heights [km].
+double venus_co2_scale_height_km     5.1
+double venus_o_scale_height_km       15.5
+// Mean EUV absorption cross sections [cm^2].
+double venus_co2_absorption_cm2      2.6E-17
+double venus_o_absorption_cm2        1.5E-17
+double venus_night_euv_floor         1.0E-5
+double venus_min_cos_sza              1.0E-3
+
+//--- physical switches
+bool   is_Hall_Efield             1
+bool   is_Ambipolar_Efield        1
+// 1: independent electron pressure; 0: original ion-pressure closure.
+bool   is_Electron_Pressure       1
+bool   is_Gravity                 1
+
+//--- boundary conditions
+string bc_inner                   wall
+string bc_outer                   farfield

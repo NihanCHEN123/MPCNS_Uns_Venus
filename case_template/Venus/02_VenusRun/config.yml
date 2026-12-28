@@ -1,0 +1,12 @@
+# Step 2 (Venus): four-ion Hall-MHD run.
+# Run from this directory: ./VenusUns
+# config.yml contains paths and MPI rank selection; physical/numerical inputs
+# are in physics.txt, numerics.txt and run.txt.
+task: run
+geometry_dir: ../01_Meshgen/geometry
+output_dir: DATA
+init_fields: "DATA/fields_t1_backup.unsb"                         # empty = upstream initial state; or fields_final.unsb for restart
+nproc: auto                             # auto = number of partitions in geometry_dir
+# mpi_launcher: mpirun
+# mpi_args: --oversubscribe
+settings: [physics.txt, numerics.txt, run.txt]

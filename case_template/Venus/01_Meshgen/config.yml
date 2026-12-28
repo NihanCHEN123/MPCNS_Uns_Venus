@@ -1,0 +1,9 @@
+# Step 1 (Venus): generate the cubed-sphere mesh and partition it.
+# Run from this directory: ./mpcns_pre
+# nproc is the number of mesh partitions; keep it equal to the MPI rank count
+# used by 02_VenusRun (or use the run config's nproc: auto).
+task: generate
+output_dir: geometry
+nproc: 4
+write_vtk: false
+settings: [mesh.txt, partition.txt]
