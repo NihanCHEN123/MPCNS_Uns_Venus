@@ -1,4 +1,5 @@
 #include "driver/VenusSolver.h"
+#include "physics/VenusElectronThermal.h"
 
 #include <filesystem>
 
@@ -122,6 +123,15 @@ VenusParams VenusParams::from_params(const Params &p)
 {
     VenusParams v;
     v.cfg = Config::from_params(p);
+    // Optional local electron/ion/neutral energy exchange (Mars thermal closure).
+    if (p.get_bool("is_Venus_Electron_Thermal", false)) {
+        if (!v.cfg.electron_pressure)
+            throw std::invalid_argument("is_Venus_Electron_Thermal requires is_Electron_Pressure=1");
+        const double Tn = p.get_double("venus_electron_Tn_K", 400.0);
+        if (!(std::isfinite(Tn) && Tn > 0.0))
+            throw std::invalid_argument("venus_electron_Tn_K must be finite and positive");
+        v.electron_bath_K = Tn;
+    }
     const double gamma = p.get_double("gamma", 1.4);
     v.NA = p.get_double("NA", 6.02214076e23);
     const double R = p.get_double("R_uni", 8.314462618);
@@ -812,6 +822,20 @@ void VenusSolver::chemistry_(double dt)
                 throw std::runtime_error(m.str());
             }
         }
+        // The post-chemistry local implicit update exchanges internal energy
+        // with all four ions and the prescribed CO2/O neutral bath.
+        if (prm_.electron_bath_K > 0.0) {
+            double *ions[NS];
+            for (int s = 0; s < NS; ++s) ions[s] = &U_[s][5*i];
+            const double den = 1.0 + dt_s * chem.rates.electron_loss_cm3_s /
+                                      std::max(ne_new, 1.e-300);
+            if (!VENUS::thermal::update(pe_[i], ions, VENUS::ParticleMass.data(),
+                                        input.neutral_cm3.data(), g, prm_.kB,
+                                        prm_.rho_ref, prm_.p_ref, prm_.electron_bath_K,
+                                        dt_s, den, prm_.p_floor))
+                throw std::runtime_error("Nonfinite Venus electron thermal source, gid " +
+                                         std::to_string(cx.ent[3].gid[c]));
+        }
     }
 }
 
@@ -988,10 +1012,39 @@ void VenusSolver::write_vtk()
     }
     if (cfg_.electron_pressure) {
         f.push_back({"p_e", 1, std::vector<double>(pe_.begin(), pe_.begin()+n)});
+        const auto offset = f.size();
         f.push_back({"T_e_K", 1, {}});
+        const bool thermal_on = prm_.electron_bath_K > 0.0;
+        if (thermal_on)
+            for (auto name : {"S_ei_Pa_s", "S_en_Pa_s", "S_CO2_rot_Pa_s", "S_CO2_vib_Pa_s"})
+                f.push_back({name, 1, {}});
         for (Id c = 0; c < n; ++c) {
-            const double ne = ne_[c]*prm_.n;
-            f.back().values.push_back(cx.cell_material[c] == kFluid && ne > 0. ? pe_[c]*prm_.p_ref/(ne*prm_.kB) : 0.);
+            const auto i = S(c);
+            const double ne = ne_[i]*prm_.n;
+            const bool fluid = cx.cell_material[c] == kFluid && ne > 0.0;
+            const double Te = fluid ? pe_[i]*prm_.p_ref/(ne*prm_.kB) : 0.0;
+            f[offset].values.push_back(Te);
+            if (!thermal_on) continue;
+            double exchange = 0.0, elastic = 0.0, rotation = 0.0, vibration = 0.0;
+            if (fluid) {
+                const auto r = VENUS::thermal::rates(Te, cfg_.sc.gamma, prm_.kB,
+                    &neutral_[i*VENUS::NumNeutral], VENUS::ParticleMass.data());
+                for (int s = 0; s < NS; ++s) {
+                    const double mass = VENUS::ParticleMass[s];
+                    const double ni = U_[s][5*i]*prm_.rho_ref/mass;
+                    exchange += VENUS::thermal::transfer(mass)*r.coulomb*(ne*1.e-6)*
+                                (W_[s][5*i+4]*prm_.p_ref-ni*prm_.kB*Te);
+                }
+                const double diff = ne*prm_.kB*(prm_.electron_bath_K-Te);
+                elastic = r.elastic*diff;
+                rotation = r.rotation*diff;
+                vibration = r.vibration*diff;
+            }
+            // Instantaneous pressure rates [Pa/s]; positive heats electrons.
+            f[offset+1].values.push_back(exchange);
+            f[offset+2].values.push_back(elastic);
+            f[offset+3].values.push_back(rotation);
+            f[offset+4].values.push_back(vibration);
         }
     }
     char base[96], piece[256];

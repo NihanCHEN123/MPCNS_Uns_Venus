@@ -1,3 +1,4 @@
+#include "physics/VenusElectronThermal.h"
 // Venus branch verification (MPI, any number of ranks):
 //  A  free stream far from the planet (Hall + ambipolar on, all faces inflow, hanging-node mesh): H+ and the induced flux stay at the level of
 //     the physical sources (hydrogen corona collisions / photo-ionisation); div B stays at round-off
@@ -106,8 +107,8 @@ void test_stiff(MPI_Comm comm, int rank, int np)
         p.set_override("bc_default=outflow");
         BoxSpec bs;
         bs.nx = bs.ny = bs.nz = 4;
-        bs.lo = {1.03, -0.1, -0.1};
-        bs.hi = {1.13, 0.1, 0.1};
+        bs.lo = {1.0200, -0.002, -0.002};
+        bs.hi = {1.0245, 0.002, 0.002};
         Mesh box = build_mesh(make_box(bs));
         LocalMesh lm = local_of(box, np, rank);
         cxp = &lm.mesh.cx;
@@ -128,7 +129,7 @@ void test_stiff(MPI_Comm comm, int rank, int np)
             {
                 const double *u = &s.U_mutable(k)[5 * c];
                 finite = finite && std::isfinite(u[0]) && std::isfinite(u[1]) && std::isfinite(u[4]);
-                if (k == O2 && norm(geo1.cell_center[c]) < 1.045)
+                if (k == O2 && norm(geo1.cell_center[c]) < 1.0 + 150.0 / 6052.0)
                 {
                     umax = std::max(umax, std::abs(u[1]) / u[0]);
                     pmin = std::min(pmin, 0.4 * (u[4] - 0.5 * (u[1] * u[1] + u[2] * u[2] + u[3] * u[3]) / u[0]));
@@ -139,7 +140,7 @@ void test_stiff(MPI_Comm comm, int rank, int np)
         if (rank == 0) std::printf("[C1 drag, np=%d] one implicit step dt = 1: max |u_x| of O2+ below 150 km %.3e (from 0.5), min p %.3e\n", np, g[0], -g[1]);
         CHECK(finite);
         CHECK(g[0] < 1e-2);
-        CHECK(-g[1] > 0);
+        CHECK(-g[1] > 0 && -g[1] < 1e299);
     }
     {
         Params p = base_params();
@@ -334,14 +335,16 @@ void test_chemistry_floor(int rank)
 }
 
 // Independent electron pressure: initialization and a short MPI smoke test.
-void test_electron_pressure(MPI_Comm comm, int rank, int np)
+void test_electron_pressure(MPI_Comm comm, int rank, int np, bool thermal = false)
 {
     Mesh mesh = box_mesh(30.0, 0.5, 4);
     LocalMesh lm = local_of(mesh, np, rank);
     Params p = base_params();
     p.set_override("is_Electron_Pressure=1");
+    if (thermal) p.set_override("is_Venus_Electron_Thermal=1");
     const auto prm = VenusParams::from_params(p);
     CHECK(prm.cfg.electron_pressure);
+    CHECK((prm.electron_bath_K > 0.0) == thermal);
     VenusSolver solver(comm, lm, prm);
     solver.initialize();
     const auto &cx = lm.mesh.cx;
@@ -362,6 +365,63 @@ void test_electron_pressure(MPI_Comm comm, int rank, int np)
     if (rank == 0) std::printf("[F electron pressure] short step completed\n");
 }
 
+// Mars thermal closure adapted to the Venus four-ion, two-neutral model.
+void test_electron_thermal(int rank)
+{
+    using namespace VENUS::thermal;
+    const double *mass = VENUS::ParticleMass.data();
+    const double g = 1.4, kB = 1.380649e-23;
+    double neutral[VENUS::NumNeutral] = {};
+    neutral[VENUS::NeutralCO2] = 1.e8;
+    neutral[VENUS::NeutralO] = 2.e7;
+    const double Te = 1000.0;
+    const Rates r = rates(Te, g, kB, neutral, mass);
+    const double scale = (g-1.0)*eV_J/kB*neutral[VENUS::NeutralCO2]/std::sqrt(Te);
+    const double co2 = 3.68e-8*neutral[VENUS::NeutralCO2]*(1.0+4.1e-11*std::pow(3500.0,2.93));
+    const double o = 8.9e-11*neutral[VENUS::NeutralO]*(1.0+5.7e-4*Te)*std::sqrt(Te);
+    const double el = transfer(mass[VENUS::CO2])*co2 + transfer(mass[VENUS::O])*o;
+    CHECK(std::abs(r.elastic-el) < 1.e-12*el);
+    CHECK(std::abs(r.rotation-5.8e-14*scale) < 1.e-12*r.rotation);
+    CHECK(std::abs(r.vibration-3.35e-14*scale) < 1.e-12*r.vibration);
+    CHECK(std::abs(r.coulomb-54.5/std::pow(Te,1.5)) < 1.e-12*r.coulomb);
+
+    // No neutral or chemical exchange: p_e + sum(p_i) is conserved.
+    const double ni[NS] = {1., 2., 3., 4.};
+    const double ne = 10., cap = 0.01, floor = 1.e-10;
+    const Rates ion_only{0., 0., 0., 1.};
+    for (double dt : {0.01, 10., 1.e8}) {
+        double pe = 10., pi[NS] = {0.4, 0.5, 0.6, 0.7};
+        const double sum = pe+pi[0]+pi[1]+pi[2]+pi[3];
+        exchange(pe, pi, ni, ne, mass, cap, 400., ion_only, dt, 1., floor);
+        double after = pe;
+        for (double p : pi) { CHECK(std::isfinite(p) && p >= floor); after += p; }
+        CHECK(std::isfinite(pe) && pe >= floor);
+        CHECK(std::abs(after-sum) < 1.e-10*sum);
+    }
+
+    // A donor at the floor must not lose more pressure in stiff coupling.
+    double pe_floor = floor, pi_floor[NS] = {floor, floor, floor, floor};
+    exchange(pe_floor, pi_floor, ni, ne, mass, cap, 400., ion_only, 1.e8, 1., floor);
+    CHECK(pe_floor >= floor);
+    for (double p : pi_floor) CHECK(p >= floor);
+
+    // Pure neutral cooling: compare backward Euler with the analytical solution.
+    const Rates bath_only{0.5, 0.3, 0.2, 0.};
+    const double target = cap*400., exact = target+(10.-target)*std::exp(-1.0);
+    double err[2] = {};
+    for (int k = 0; k < 2; ++k) {
+        const int steps = 20*(1<<k);
+        double pe = 10., pi[NS] = {1., 1., 1., 1.};
+        for (int j = 0; j < steps; ++j)
+            exchange(pe, pi, ni, ne, mass, cap, 400., bath_only, 1./steps, 1., floor);
+        err[k] = std::abs(pe-exact);
+        CHECK(pe > target && pe < 10.0);
+        for (double p : pi) CHECK(std::abs(p-1.) < 1.e-12);
+    }
+    CHECK(err[0]/err[1] > 1.8 && err[0]/err[1] < 2.2);
+    if (rank == 0) std::printf("[G Venus electron thermal] coefficients, conservation, floors and BE convergence checked\n");
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -375,6 +435,8 @@ int main(int argc, char **argv)
     test_gyration_direction(MPI_COMM_WORLD, rank, np);
     test_chemistry_floor(rank);
     test_electron_pressure(MPI_COMM_WORLD, rank, np);
+    test_electron_pressure(MPI_COMM_WORLD, rank, np, true);
+    test_electron_thermal(rank);
     int fails = g_failures, all = 0;
     MPI_Allreduce(&fails, &all, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
     if (rank == 0) std::printf("%s\n", all ? "TEST FAILED" : "TEST PASSED");

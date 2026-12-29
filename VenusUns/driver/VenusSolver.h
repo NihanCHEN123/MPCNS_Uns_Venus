@@ -95,6 +95,9 @@ struct VenusParams
     // Inner boundary.
     double wall_T = 400.0;
 
+    // Zero disables the local electron thermal-source module.
+    double electron_bath_K = 0.0;
+
     // H_SW+ wall density:
     // rho_wall = 0.3 * upstream solar-wind density.
     double hsw_wall_density_ratio = 0.3;

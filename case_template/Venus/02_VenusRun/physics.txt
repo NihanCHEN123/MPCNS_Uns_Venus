@@ -70,3 +70,5 @@ bool   is_Gravity                 1
 //--- boundary conditions
 string bc_inner                   wall
 string bc_outer                   farfield
+bool   is_Venus_Electron_Thermal       1
+double venus_electron_Tn_K             400.0
