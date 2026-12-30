@@ -422,6 +422,23 @@ void test_electron_thermal(int rank)
     if (rank == 0) std::printf("[G Venus electron thermal] coefficients, conservation, floors and BE convergence checked\n");
 }
 
+void test_euv_floor(int rank)
+{
+    VENUS::AtmosphereConfig config;
+    config.night_attenuation = 1.0e-5;
+    const VENUS::AtmosphereModel atmosphere(config);
+    const double wall = config.lower_boundary_altitude_km;
+    for (double mu : {-1.0, 0.0, 0.1, 1.0})
+        CHECK(atmosphere.EUVAttenuation(wall, mu) == config.night_attenuation);
+    CHECK(atmosphere.EUVAttenuation(500.0, 1.0) > config.night_attenuation);
+    CHECK(atmosphere.EUVAttenuation(500.0, -1.0) == config.night_attenuation);
+    config.night_attenuation = 2.0e-5;
+    const VENUS::AtmosphereModel custom(config);
+    CHECK(custom.EUVAttenuation(wall, 1.0) == config.night_attenuation);
+    CHECK(custom.EUVAttenuation(wall, -1.0) == config.night_attenuation);
+    if (rank == 0) std::printf("[H EUV floor] shared floor and day-side attenuation checked\n");
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -437,6 +454,7 @@ int main(int argc, char **argv)
     test_electron_pressure(MPI_COMM_WORLD, rank, np);
     test_electron_pressure(MPI_COMM_WORLD, rank, np, true);
     test_electron_thermal(rank);
+    test_euv_floor(rank);
     int fails = g_failures, all = 0;
     MPI_Allreduce(&fails, &all, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
     if (rank == 0) std::printf("%s\n", all ? "TEST FAILED" : "TEST PASSED");

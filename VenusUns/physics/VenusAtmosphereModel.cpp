@@ -169,7 +169,7 @@ double AtmosphereModel::EUVAttenuation(
     double altitude_km,
     double cos_sza) const
 {
-    // Night-side floor
+    // Apply the same configured EUV floor on both hemispheres.
     if (cos_sza <= 0.0)
         return config_.night_attenuation;
 
@@ -178,7 +178,8 @@ double AtmosphereModel::EUVAttenuation(
         cos_sza
     );
 
-    return std::exp(-std::min(tau, 700.0));
+    return std::max(std::exp(-std::min(tau, 700.0)),
+                    config_.night_attenuation);
 }
 
 // ------------------------------------------------------------

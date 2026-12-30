@@ -254,18 +254,35 @@ VenusSolver::VenusSolver(MPI_Comm comm, const LocalMesh &lm, const VenusParams &
     for (auto &q : pr) ncell_[fill[q.first]++] = q.second;
 }
 
-// Dirichlet ghost state of the inner (photochemical-equilibrium) boundary, evaluated at the boundary face centre.
+// Dirichlet ghost state: subsolar PCE base with Ma-style SZA density modulation.
 Prim VenusSolver::wall_state_(Id f, int s)
 {
     auto it = wall_cache_.find(f);
     if (it == wall_cache_.end())
     {
         const Vec3 x = prm_.L * geo_.face_center[f];
-        const VENUS::AtmosphereState state = atmosphere_.Evaluate({x.x, x.y, x.z});
+        const double cos_sza = atmosphere_.SolarZenithCosine({x.x, x.y, x.z});
         const double hsw_rho = std::max(prm_.hsw_wall_density_ratio * prm_.sw_rho, prm_.rho_floor);
         const double hsw_cm3 = hsw_rho * prm_.rho_ref /
                                VENUS::ParticleMass[VENUS::HSW] * 1.0e-6;
-        const auto n_cm3 = solve_wall_pce(state, hsw_cm3, prm_.wall_T, prm_.wall_T);
+        if (!wall_base_ready_)
+        {
+            const double altitude = prm_.lower_boundary_altitude_km;
+            VENUS::AtmosphereState base_state{};
+            base_state.neutral_cm3 = atmosphere_.NeutralDensity(altitude);
+            base_state.cos_sza = 1.0;
+            base_state.optical_depth = atmosphere_.OpticalDepth(altitude, 1.0);
+            base_state.euv_attenuation = atmosphere_.EUVAttenuation(altitude, 1.0);
+            wall_base_cm3_ = solve_wall_pce(base_state, hsw_cm3, prm_.wall_T, prm_.wall_T);
+            wall_base_ready_ = true;
+        }
+        // Ma-style empirical modulation; density base itself uses our full chemistry.
+        constexpr double sza_floor = 1.0e-3;
+        const double factor = std::max(cos_sza, 0.0) + sza_floor;
+        auto n_cm3 = wall_base_cm3_;
+        n_cm3[VENUS::O] *= factor;
+        n_cm3[VENUS::O2] *= std::sqrt(factor);
+        n_cm3[VENUS::CO2] *= factor;
         std::array<Prim, NS> states{};
         for (int k = 0; k < NS; ++k)
         {

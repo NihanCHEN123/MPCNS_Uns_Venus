@@ -325,6 +325,10 @@ private:
 
     GhostFn ghost_;
 
+    // Subsolar photochemical-equilibrium densities at the configured wall altitude.
+    std::array<double, NS> wall_base_cm3_{};
+    bool wall_base_ready_ = false;
+
     std::unordered_map<
         uns::Id,
         std::array<Prim, NS>
